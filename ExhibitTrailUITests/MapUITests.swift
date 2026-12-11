@@ -143,4 +143,45 @@ final class MapUITests: XCTestCase {
         // Verify no unexpected error
         XCTAssertFalse(app.staticTexts["visit.error"].exists, "No storage or validation error")
     }
+
+    func testPrivateJournalViewedUndoAndDeletion() {
+        let app = XCUIApplication()
+        app.launchArguments.append("-ExhibitUITestFixture")
+        app.launchEnvironment["EXHIBIT_UI_TEST_STORE"] = UUID().uuidString
+        app.launch()
+
+        app.buttons["Start local visit"].tap()
+        let nameField = app.textFields["stop.name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 10))
+        nameField.tap()
+        nameField.typeText("Quiet Gallery")
+        app.buttons["Add unpinned stop"].tap()
+
+        let stop = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Quiet Gallery'")).firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        stop.tap()
+        let notes = app.textViews["stop.note"]
+        XCTAssertTrue(notes.waitForExistence(timeout: 5), "Private notes have an accessible editor")
+        notes.tap()
+        notes.typeText("A quiet moment by the window.")
+        app.buttons["stop.toggleViewed"].tap()
+        app.buttons["Save stop"].tap()
+
+        app.terminate()
+        app.launch()
+        let viewedStop = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Quiet Gallery' AND label CONTAINS 'viewed'")).firstMatch
+        XCTAssertTrue(viewedStop.waitForExistence(timeout: 10), "Viewed state persists after relaunch")
+        viewedStop.tap()
+        XCTAssertEqual(app.textViews["stop.note"].value as? String, "A quiet moment by the window.")
+        app.buttons["stop.toggleViewed"].tap()
+        app.buttons["Save stop"].tap()
+
+        let unviewedStop = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Quiet Gallery' AND label CONTAINS 'unviewed'")).firstMatch
+        XCTAssertTrue(unviewedStop.waitForExistence(timeout: 5), "Viewed state can be undone")
+        unviewedStop.tap()
+        app.buttons["stop.delete"].tap()
+        app.buttons["Delete stop and photos"].tap()
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Quiet Gallery'")).firstMatch.waitForExistence(timeout: 2),
+                       "Explicit deletion removes the stop")
+    }
 }

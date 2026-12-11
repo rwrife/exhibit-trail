@@ -1,5 +1,6 @@
 # Xcode, SwiftPM and generated state
 .DS_Store
+.worktrees/
 .build/
 .swiftpm/
 DerivedData/

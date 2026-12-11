@@ -1,5 +1,6 @@
 import SwiftUI
 import PDFKit
+import PhotosUI
 import UniformTypeIdentifiers
 import ExhibitTrailKit
 
@@ -12,8 +13,13 @@ struct ContentView: View {
     @State private var errorText: String?
     @State private var zoom: CGFloat = 1
     @State private var name = ""
+    @State private var note = ""
     @State private var priority: Priority = .interested
     @State private var selectedID: String?
+    @State private var photoItem: PhotosPickerItem?
+    @State private var stopAttachments: [Attachment] = []
+    @State private var photoPreviews: [String: UIImage] = [:]
+    @State private var pendingDeleteID: String?
     @State private var pdfData: Data?
     @State private var page = 0
     @State private var pageCount = 0
@@ -136,7 +142,8 @@ struct ContentView: View {
                                 .accessibilityLabel("Vertical map position")
                             }
                             Button("New stop") {
-                                self.selectedID = nil; name = ""; priority = .interested; nameFocused = false
+                                self.selectedID = nil; name = ""; note = ""; priority = .interested
+                                stopAttachments = []; photoPreviews = []; nameFocused = false
                             }
                         }
                         TextField("Exhibit name", text: $name).accessibilityIdentifier("stop.name")
@@ -146,29 +153,64 @@ struct ContentView: View {
                             Text("Interested").tag(Priority.interested)
                             Text("Bonus").tag(Priority.bonus)
                         }
+                        if let selectedID, let index = visit.stops.firstIndex(where: { $0.id == selectedID }) {
+                            Text("Private exhibit notes")
+                                .font(.headline)
+                            TextEditor(text: $note)
+                                .frame(minHeight: 100)
+                                .accessibilityLabel("Private exhibit notes")
+                                .accessibilityIdentifier("stop.note")
+                            Button(visit.stops[index].state == .viewed ? "Undo viewed" : "Mark viewed") {
+                                guard let current = self.visit?.stops.firstIndex(where: { $0.id == selectedID }) else { return }
+                                self.visit?.stops[current].note = note
+                                let wasViewed = self.visit?.stops[current].state == .viewed
+                                self.visit?.stops[current].state = wasViewed ? .unviewed : .viewed
+                                self.visit?.stops[current].viewedAt = wasViewed ? nil : Date().timeIntervalSince1970
+                                save()
+                            }
+                            .accessibilityIdentifier("stop.toggleViewed")
+                            PhotosPicker(selection: $photoItem, matching: .images) {
+                                Label("Add a private photo", systemImage: "photo")
+                            }
+                            .accessibilityIdentifier("stop.addPhoto")
+                            ForEach(stopAttachments, id: \.id) { attachment in
+                                HStack {
+                                    if let preview = photoPreviews[attachment.id] {
+                                        Image(uiImage: preview)
+                                            .resizable()
+                                            .scaledToFit()
+                                            .frame(maxWidth: 96, maxHeight: 72)
+                                    }
+                                    Text("Attached photo")
+                                    Spacer()
+                                    Button("Remove photo") { Task { await removePhoto(attachment.id) } }
+                                        .accessibilityLabel("Remove attached photo")
+                                }
+                            }
+                            Button("Delete stop", role: .destructive) { pendingDeleteID = selectedID }
+                                .accessibilityIdentifier("stop.delete")
+                        }
                         Button(selectedID == nil ? "Add unpinned stop" : "Save stop") {
                             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
                             if let selectedID, let index = self.visit?.stops.firstIndex(where: { $0.id == selectedID }) {
                                 self.visit?.stops[index].title = trimmed
                                 self.visit?.stops[index].priority = priority
+                                self.visit?.stops[index].note = note
                             } else {
                                 self.visit?.stops.append(Stop(title: trimmed, priority: priority))
                             }
-                            selectedID = nil; name = ""; nameFocused = false; save()
+                            selectedID = nil; name = ""; note = ""; stopAttachments = []; photoPreviews = []
+                            nameFocused = false; save()
                         }
                         .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         ForEach(Array(visit.stops.enumerated()), id: \.element.id) { index, stop in
                             HStack {
-                                Button("\(index + 1). \(stop.title), \(stop.priority.rawValue)\(stop.pin == nil ? ", unpinned" : ", pinned")") { select(stop) }
+                                Button("\(index + 1). \(stop.title), \(stop.priority.rawValue), \(stop.state.rawValue)\(stop.pin == nil ? ", unpinned" : ", pinned")") { select(stop) }
                                 Spacer()
                                 if index > 0 { Button("Move up \(stop.title)") { move(index, index - 1) } }
                                 if index + 1 < visit.stops.count { Button("Move down \(stop.title)") { move(index, index + 1) } }
                             }
                             .buttonStyle(.borderless)
-                        }
-                        .onDelete { offsets in
-                            self.visit?.stops.remove(atOffsets: offsets)
-                            selectedID = nil; save()
                         }
                     }
                 } else {
@@ -183,6 +225,17 @@ struct ContentView: View {
                 case .success(let url): Task { await importPlan(url) }
                 case .failure(let error): errorText = error.localizedDescription
                 }
+                .onChange(of: photoItem) { _, item in
+                    guard let item else { return }
+                    Task { await addPhoto(item) }
+                }
+                .confirmationDialog("Delete this stop and its attached photos?", isPresented: Binding(
+                    get: { pendingDeleteID != nil },
+                    set: { if !$0 { pendingDeleteID = nil } }
+                ), titleVisibility: .visible) {
+                    Button("Delete stop and photos", role: .destructive) { deleteSelectedStop() }
+                    Button("Cancel", role: .cancel) { pendingDeleteID = nil }
+                }
             }
             .task(id: store != nil) { await load() }
             // Foreground-only pacing: wall-clock sleep, so background resume and user
@@ -196,7 +249,69 @@ struct ContentView: View {
         }
     }
 
-    private func select(_ stop: Stop) { selectedID = stop.id; name = stop.title; priority = stop.priority }
+    private func select(_ stop: Stop) {
+        selectedID = stop.id; name = stop.title; note = stop.note; priority = stop.priority
+        stopAttachments = []; photoPreviews = []
+        Task { await loadStopAttachments(stopID: stop.id) }
+    }
+    private func loadStopAttachments(stopID: String) async {
+        guard let store, let visit else { return }
+        do {
+            let attachments = try await store.attachments(visitID: visit.id).filter { $0.stopID == stopID && ($0.type == .jpeg || $0.type == .png) }
+            var previews: [String: UIImage] = [:]
+            for attachment in attachments {
+                if let image = UIImage(data: try await store.attachmentData(id: attachment.id)) {
+                    previews[attachment.id] = image
+                }
+            }
+            guard selectedID == stopID else { return }
+            stopAttachments = attachments; photoPreviews = previews
+        } catch { errorText = error.localizedDescription }
+    }
+    private func addPhoto(_ item: PhotosPickerItem) async {
+        defer { photoItem = nil }
+        guard let store, let visit, let stopID = selectedID else { return }
+        do {
+            guard let source = try await item.loadTransferable(type: Data.self),
+                  !source.isEmpty else { throw StorageError.invalidData }
+            guard source.count <= VisitStore.maximumAssetBytes else { throw StorageError.oversizedAsset }
+            guard let decoded = UIImage(data: source) else { throw StorageError.invalidData }
+            let width = Double(decoded.size.width * decoded.scale)
+            let height = Double(decoded.size.height * decoded.scale)
+            guard width.isFinite, height.isFinite, width > 0, height > 0,
+                  width <= 10_000, height <= 10_000, width * height <= 25_000_000,
+                  let data = decoded.jpegData(compressionQuality: 0.9),
+                  !data.isEmpty, data.count <= VisitStore.maximumAssetBytes else { throw StorageError.oversizedAsset }
+            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try data.write(to: temporary, options: .atomic)
+            defer { try? FileManager.default.removeItem(at: temporary) }
+            let attachment = try await store.importAsset(from: temporary, visitID: visit.id, stopID: stopID,
+                                                          type: .jpeg, width: width, height: height)
+            guard selectedID == stopID else { return }
+            stopAttachments.append(attachment)
+            photoPreviews[attachment.id] = UIImage(data: data)
+            errorText = nil
+        } catch { errorText = error.localizedDescription }
+    }
+    private func removePhoto(_ id: String) async {
+        guard let store else { return }
+        do {
+            try await store.deleteAttachment(id: id)
+            stopAttachments.removeAll { $0.id == id }
+            photoPreviews[id] = nil
+        } catch { errorText = error.localizedDescription }
+    }
+    private func deleteSelectedStop() {
+        guard let pendingDeleteID, let visit,
+              let index = visit.stops.firstIndex(where: { $0.id == pendingDeleteID }) else {
+            self.pendingDeleteID = nil
+            return
+        }
+        self.visit?.stops.remove(at: index)
+        self.pendingDeleteID = nil
+        selectedID = nil; name = ""; note = ""; stopAttachments = []; photoPreviews = []
+        save()
+    }
     #if DEBUG
     private func importFixture() async {
         do { pdfData = nil; pageCount = 0; try await persist(MapFixture.pngData(), page: 0) }
