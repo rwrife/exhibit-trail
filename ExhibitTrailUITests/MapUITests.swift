@@ -204,4 +204,36 @@ final class MapUITests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Quiet Gallery'")).firstMatch.waitForExistence(timeout: 2),
                        "Explicit deletion removes the stop")
     }
+
+    func testWorkspaceSwitchPreservesDraftAndMapZoom() {
+        let app = XCUIApplication()
+        app.launchArguments.append("-ExhibitUITestFixture")
+        app.launchEnvironment["EXHIBIT_UI_TEST_STORE"] = UUID().uuidString
+        app.launch()
+
+        app.buttons["Start local visit"].tap()
+        let nameField = app.textFields["stop.name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 10))
+        nameField.tap()
+        nameField.typeText("Window Gallery")
+        app.buttons["Add unpinned stop"].tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Window Gallery'")).firstMatch.tap()
+
+        let notes = app.textViews["stop.note"]
+        XCTAssertTrue(notes.waitForExistence(timeout: 5))
+        notes.tap()
+        notes.typeText("Draft note survives switching.")
+        app.buttons["Map"].tap()
+        let fixture = app.buttons["map.fixture"]
+        XCTAssertTrue(fixture.waitForExistence(timeout: 5))
+        fixture.tap()
+        app.buttons["Zoom in"].tap()
+        let zoom = app.staticTexts["map.zoomLevel"].label
+
+        app.buttons["Visit"].tap()
+        XCTAssertEqual(app.textFields["stop.name"].value as? String, "Window Gallery")
+        XCTAssertEqual(app.textViews["stop.note"].value as? String, "Draft note survives switching.")
+        app.buttons["Map"].tap()
+        XCTAssertEqual(app.staticTexts["map.zoomLevel"].label, zoom, "Map zoom survives workspace switching")
+    }
 }

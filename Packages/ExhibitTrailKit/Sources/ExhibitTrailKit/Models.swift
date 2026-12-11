@@ -1,7 +1,7 @@
 import Foundation
 
 public enum StorageError: Error, Equatable {
-    case invalidData, unsafePath, unsupportedType, oversizedAsset, missingAttachment, injectedFailure
+    case invalidData, unsafePath, unsupportedType, oversizedAsset, oversizedArchive, missingAttachment, injectedFailure, restoreCleanupFailed
 }
 public enum Priority: String, Codable, Sendable { case mustSee, interested, bonus }
 public enum ViewingState: String, Codable, Sendable { case unknown, unviewed, viewed }
@@ -70,7 +70,7 @@ public struct VisitPace: Equatable, Sendable {
     }
 }
 /// Coordinate space is the displayed, orientation-corrected page, independent of view size and zoom.
-public struct FloorPlan: Equatable, Sendable {
+public struct FloorPlan: Codable, Equatable, Sendable {
     public let attachmentID: String
     public let page: Int // Zero-based PDF page; image page is 0.
     public let width: Double
@@ -87,7 +87,7 @@ public enum MapCoordinate {
         return Pin(x: x / width, y: y / height)
     }
 }
-public enum AssetType: String, Sendable { case pdf, png, jpeg }
+public enum AssetType: String, Codable, Sendable { case pdf, png, jpeg }
 public struct Attachment: Equatable, Sendable {
     public let id: String
     public let visitID: String

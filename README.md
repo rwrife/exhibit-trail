@@ -35,7 +35,7 @@ Visiting a large museum usually breaks down into two bad experiences: wandering 
 - Deterministic pacing budget: calculates remaining time per unviewed exhibit and warns when scheduled time is slipping.
 - Lightweight exhibit notes with optional local photo attachments picked by the user.
 - Reversible check-off flow: mark exhibits visited, undo accidents, and track visit completion.
-- Portable, user-owned exports: complete JSON visit export and CSV shortlist summaries.
+- Portable, user-owned exports: versioned JSON backup/restore and CSV shortlist summaries, with map/photo copies opt-in.
 - Zero-network architecture: app contains zero analytics, trackers, ad SDKs, or cloud synchronization.
 
 ### Non-Goals
@@ -50,7 +50,7 @@ Visiting a large museum usually breaks down into two bad experiences: wandering 
 - **Zero Network:** All data remains strictly on your iPhone. There are no remote servers, analytics beacons, or advertising frameworks.
 - **Minimal Permissions:** Only standard system photo-picker / document-picker access is used to import floor plans and attach user-chosen photos. No background location or CoreLocation usage.
 - **Local Storage:** SQLite backed by GRDB stores visits, maps, pins, and notes on-device in the app's sandboxed application-support directory.
-- **Export & Backup:** JSON/CSV export through the iOS share sheet is planned for issue #6.
+- **Export & Backup:** JSON and CSV go through the iOS share sheet. JSON restore is previewed and staged before commit; copied maps/photos are included only after opting in.
 
 ## Platform and Toolchain Policy
 - Target platform: Native Swift (SwiftUI / UIKit) iPhone-only iOS app.
@@ -62,17 +62,17 @@ Visiting a large museum usually breaks down into two bad experiences: wandering 
 ## iPhone Duo Dual-Screen Design Target
 Under the Apple iPhone Duo focus, Exhibit Trail is designed around the future dual-screen phone experience:
 - When unfolded, the persistent visual floor-plan canvas lives on one display while the active shortlist queue, pacing countdown, and note-taking deck occupy the second display.
-- Planned seam: Issue #6 introduces `ExhibitWorkspaceLayout`. The current skeleton uses one ordinary SwiftUI view; no dual-screen behavior exists.
+- `ExhibitWorkspaceLayout` switches the standard iPhone between map and visit controls while preserving the selected stop, zoom, and unsaved note in view state. A future Duo split is only documented; no dual-screen APIs are used.
 - No fold SDK dependency: The app relies exclusively on standard SwiftUI presentation primitives today and does not import or depend on unavailable foldable SDK APIs.
 
 ## Current Status and Milestones
-- **Status:** M1–M4 provide the native SwiftUI shell, versioned GRDB storage, user-imported floor plans, ordered pins and foreground pacing. The journal supports editable private notes, reversible viewed state and Photos picker copies stored locally; photo selection does not request full-library access. Portable backup/restore and workspace switching remain issue #6. Icon generation and release packaging remain issue #7; no signed archive or TestFlight publish is claimed.
+- **Status:** M1–M6 provide the native SwiftUI shell, versioned GRDB storage, user-imported floor plans, ordered pins, foreground pacing, a private local journal, and portable backup/restore with CSV export. Photo selection uses the system picker, does not request full-library access, and is included in JSON only when opted in. The single-screen workspace retains selection, zoom, and draft notes. Real icon generation and release packaging remain issue #7; no signed archive or TestFlight publish is claimed.
 - **M1 (Project Skeleton & CI):** Native Swift package / Xcode project structure, Swift 6 compiler flags, zero-network CI contract gate, and iPhone-only device enforcement.
 - **M2 (Domain & Storage):** `ExhibitTrailKit` visit/ordered-stop models and versioned GRDB storage for normalized pins, notes and owned PDF/PNG/JPEG attachments. Pacing math remains M4.
 - **M3 (Floor Plan Canvas & Pinning):** Zoomable floor plan renderer, coordinate-mapped pin placement, and shortlist prioritization.
 - **M4 (Visit Pacing Engine):** Monotonic pacing timer, remaining-time calculation, room transition buffers, and visit progress tracking.
 - **M5 (Exhibit Journal & Local Attachments):** Editable impression notes, Photos picker copies, reversible viewed state, and explicit stop/photo deletion with attachment cleanup.
-- **M6 (iPhone Duo Seam & Export):** Single-screen navigation with the `ExhibitWorkspaceLayout` dual-screen abstraction seam, plus JSON/CSV export.
+- **M6 (iPhone Duo Seam & Export):** Single-screen map/visit switching with the `ExhibitWorkspaceLayout` seam, versioned JSON backup/previewed restore, optional copied assets, and injection-safe CSV summaries.
 - **M7 (Packaging & App Store Connect):** App Store listing copy review, real generated icon at `AppStore/icon.png`, and automated TestFlight release workflow.
 
 ## Development Quickstart
@@ -91,7 +91,7 @@ xcodebuild -project ExhibitTrail.xcodeproj -scheme ExhibitTrail \
 python3 scripts/check_contract.py DerivedData/Build/Products/Release-iphonesimulator/ExhibitTrail.app
 ```
 
-Linux requires `apt-get update && apt-get install -y libsqlite3-dev` in `swift:6.2-noble` before running `swift test --scratch-path /tmp/exhibit-build --package-path /src/Packages/ExhibitTrailKit`; it cannot build SwiftUI or validate the simulator app. CI tests the package on Linux and the exact Apple toolchain, builds the iPhone simulator app, then measures its Info.plist and linked frameworks. No launch/UI test, archive, signing or TestFlight evidence is claimed by this bootstrap. The icon is intentionally absent until issue #7 supplies real generated artwork; no placeholder is shipped.
+Linux requires `apt-get update && apt-get install -y libsqlite3-dev` in `swift:6.2-noble` before running `swift test --scratch-path /tmp/exhibit-build --package-path /src/Packages/ExhibitTrailKit`; it cannot build SwiftUI or validate the simulator app. CI tests the package on Linux and the exact Apple toolchain, builds the iPhone simulator app, then measures its Info.plist and linked frameworks and runs simulator UI journeys. No archive, signing or TestFlight evidence is claimed by this bootstrap. The icon is intentionally absent until issue #7 supplies real generated artwork; no placeholder is shipped.
 
 ## iOS Signing and TestFlight Release Plan
 Packaging issue #7 must implement `.github/workflows/release.yml`, porting the proven template from `rwrife/cook-console` (also verified in `rwrife/rise-log`, `rwrife/split-slip`, and `rwrife/catch-tally`).
