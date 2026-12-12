@@ -176,6 +176,7 @@ final class MapUITests: XCTestCase {
         app.launch()
 
         app.buttons["Start local visit"].tap()
+        app.buttons["Visit"].tap()
         let nameField = app.textFields["stop.name"]
         XCTAssertTrue(nameField.waitForExistence(timeout: 10))
         nameField.tap()
@@ -194,6 +195,7 @@ final class MapUITests: XCTestCase {
 
         app.terminate()
         app.launch()
+        app.buttons["Visit"].tap()
         let viewedStop = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Quiet Gallery' AND label CONTAINS 'viewed'")).firstMatch
         XCTAssertTrue(viewedStop.waitForExistence(timeout: 10), "Viewed state persists after relaunch")
         viewedStop.tap()
