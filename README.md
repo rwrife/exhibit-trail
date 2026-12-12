@@ -48,7 +48,7 @@ Visiting a large museum usually breaks down into two bad experiences: wandering 
 
 ## Privacy, Permissions, and Data-Storage Behavior
 - **Zero Network:** All data remains strictly on your iPhone. There are no remote servers, analytics beacons, or advertising frameworks.
-- **Minimal Permissions:** Only standard system photo-picker / document-picker access is used to import floor plans and attach user-chosen photos. No background location or CoreLocation usage.
+- **Minimal Permissions:** Only standard system photo-picker / document-picker access is used to import floor plans and attach user-chosen photos. Journal photos are re-encoded without source EXIF/location metadata. No background location or CoreLocation usage.
 - **Local Storage:** SQLite backed by GRDB stores visits, maps, pins, and notes on-device in the app's sandboxed application-support directory.
 - **Export & Backup:** JSON and CSV go through the iOS share sheet. JSON restore is previewed and staged before commit; copied maps/photos are included only after opting in.
 
