@@ -1,6 +1,26 @@
 import XCTest
 
 final class MapUITests: XCTestCase {
+    private func tapSaveStop(in app: XCUIApplication) {
+        let saveButton = app.buttons["Save stop"]
+        for _ in 0..<8 {
+            if saveButton.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 5), "Save stop control is reachable")
+        saveButton.tap()
+    }
+
+    private func tapDeleteStop(in app: XCUIApplication) {
+        let deleteButton = app.buttons["stop.delete"]
+        for _ in 0..<8 {
+            if deleteButton.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(deleteButton.waitForExistence(timeout: 5), "Delete stop control is reachable")
+        deleteButton.tap()
+    }
+
     func testMapPinningAndOrderedStopEditing() {
         let app = XCUIApplication()
         app.launchArguments.append("-ExhibitUITestFixture")
@@ -89,10 +109,10 @@ final class MapUITests: XCTestCase {
         addStopButton2.tap()
 
         for _ in 0..<3 {
-            if app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall, interested, unpinned'")).firstMatch.exists { break }
+            if app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall' AND label CONTAINS 'unpinned'")).firstMatch.exists { break }
             app.swipeUp()
         }
-        let secondRow = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall, interested, unpinned'")).firstMatch
+        let secondRow = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall' AND label CONTAINS 'unpinned'")).firstMatch
         XCTAssertTrue(secondRow.waitForExistence(timeout: 5), "Second stop added without gestures")
         secondRow.tap()
 
@@ -124,10 +144,10 @@ final class MapUITests: XCTestCase {
         let planAfterRestart = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Floor plan, page 1'")).firstMatch
         XCTAssertTrue(planAfterRestart.waitForExistence(timeout: 15), "Floor plan persists across restart")
         for _ in 0..<3 {
-            if app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall, interested, pinned'")).firstMatch.exists { break }
+            if app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall' AND label CONTAINS 'pinned'")).firstMatch.exists { break }
             app.swipeUp()
         }
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall, interested, pinned'")).firstMatch.waitForExistence(timeout: 5),
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall' AND label CONTAINS 'pinned'")).firstMatch.waitForExistence(timeout: 5),
                       "Second pin persists across restart")
 
         // Scroll to reorder controls
@@ -142,5 +162,46 @@ final class MapUITests: XCTestCase {
 
         // Verify no unexpected error
         XCTAssertFalse(app.staticTexts["visit.error"].exists, "No storage or validation error")
+    }
+
+    func testPrivateJournalViewedUndoAndDeletion() {
+        let app = XCUIApplication()
+        app.launchArguments.append("-ExhibitUITestFixture")
+        app.launchEnvironment["EXHIBIT_UI_TEST_STORE"] = UUID().uuidString
+        app.launch()
+
+        app.buttons["Start local visit"].tap()
+        let nameField = app.textFields["stop.name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 10))
+        nameField.tap()
+        nameField.typeText("Quiet Gallery")
+        app.buttons["Add unpinned stop"].tap()
+
+        let stop = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Quiet Gallery'")).firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        stop.tap()
+        let notes = app.textViews["stop.note"]
+        XCTAssertTrue(notes.waitForExistence(timeout: 5), "Private notes have an accessible editor")
+        notes.tap()
+        notes.typeText("A quiet moment by the window.")
+        app.buttons["stop.toggleViewed"].tap()
+        tapSaveStop(in: app)
+
+        app.terminate()
+        app.launch()
+        let viewedStop = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Quiet Gallery' AND label CONTAINS 'viewed'")).firstMatch
+        XCTAssertTrue(viewedStop.waitForExistence(timeout: 10), "Viewed state persists after relaunch")
+        viewedStop.tap()
+        XCTAssertEqual(app.textViews["stop.note"].value as? String, "A quiet moment by the window.")
+        app.buttons["stop.toggleViewed"].tap()
+        tapSaveStop(in: app)
+
+        let unviewedStop = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Quiet Gallery' AND label CONTAINS 'unviewed'")).firstMatch
+        XCTAssertTrue(unviewedStop.waitForExistence(timeout: 5), "Viewed state can be undone")
+        unviewedStop.tap()
+        tapDeleteStop(in: app)
+        app.buttons["Delete stop and photos"].tap()
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Quiet Gallery'")).firstMatch.waitForExistence(timeout: 2),
+                       "Explicit deletion removes the stop")
     }
 }

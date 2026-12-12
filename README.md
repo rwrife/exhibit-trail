@@ -66,12 +66,12 @@ Under the Apple iPhone Duo focus, Exhibit Trail is designed around the future du
 - No fold SDK dependency: The app relies exclusively on standard SwiftUI presentation primitives today and does not import or depend on unavailable foldable SDK APIs.
 
 ## Current Status and Milestones
-- **Status:** M1 skeleton landed. The repo now carries `ExhibitTrail.xcodeproj`, the pure-Swift `Packages/ExhibitTrailKit` package, a minimal SwiftUI shell, and CI enforcing the toolchain pin, iPhone-only device family, zero-network and native-only contracts. M2 now provides versioned GRDB local storage and bounded asset copying, initialized by the app. The shell has no editing/import controls yet; map canvas, pacing, journal UI, export, icon and release Action remain issues #3–#7. Features below describe intended behavior, not available functionality.
+- **Status:** M1–M4 provide the native SwiftUI shell, versioned GRDB storage, user-imported floor plans, ordered pins and foreground pacing. The journal supports editable private notes, reversible viewed state and Photos picker copies stored locally; photo selection does not request full-library access. Portable backup/restore and workspace switching remain issue #6. Icon generation and release packaging remain issue #7; no signed archive or TestFlight publish is claimed.
 - **M1 (Project Skeleton & CI):** Native Swift package / Xcode project structure, Swift 6 compiler flags, zero-network CI contract gate, and iPhone-only device enforcement.
 - **M2 (Domain & Storage):** `ExhibitTrailKit` visit/ordered-stop models and versioned GRDB storage for normalized pins, notes and owned PDF/PNG/JPEG attachments. Pacing math remains M4.
 - **M3 (Floor Plan Canvas & Pinning):** Zoomable floor plan renderer, coordinate-mapped pin placement, and shortlist prioritization.
 - **M4 (Visit Pacing Engine):** Monotonic pacing timer, remaining-time calculation, room transition buffers, and visit progress tracking.
-- **M5 (Exhibit Journal & Local Attachments):** Impression notes, local image attachments, and unviewed/viewed toggle states.
+- **M5 (Exhibit Journal & Local Attachments):** Editable impression notes, Photos picker copies, reversible viewed state, and explicit stop/photo deletion with attachment cleanup.
 - **M6 (iPhone Duo Seam & Export):** Single-screen navigation with the `ExhibitWorkspaceLayout` dual-screen abstraction seam, plus JSON/CSV export.
 - **M7 (Packaging & App Store Connect):** App Store listing copy review, real generated icon at `AppStore/icon.png`, and automated TestFlight release workflow.
 

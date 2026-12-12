@@ -1,5 +1,6 @@
 import SwiftUI
 import PDFKit
+import PhotosUI
 import UniformTypeIdentifiers
 import ExhibitTrailKit
 
@@ -12,8 +13,13 @@ struct ContentView: View {
     @State private var errorText: String?
     @State private var zoom: CGFloat = 1
     @State private var name = ""
+    @State private var note = ""
     @State private var priority: Priority = .interested
     @State private var selectedID: String?
+    @State private var photoItem: PhotosPickerItem?
+    @State private var stopAttachments: [Attachment] = []
+    @State private var photoPreviews: [String: UIImage] = [:]
+    @State private var pendingDeleteID: String?
     @State private var pdfData: Data?
     @State private var page = 0
     @State private var pageCount = 0
@@ -26,151 +32,9 @@ struct ContentView: View {
         NavigationStack {
             List {
                 if let visit {
-                    Section("Visit pace — your estimates, not travel times") {
-                        Toggle("Set departure deadline", isOn: Binding(
-                            get: { self.visit?.departureAt != nil },
-                            set: { enabled in
-                                self.visit?.departureAt = enabled ? Date().addingTimeInterval(2 * 3600).timeIntervalSince1970 : nil
-                                paceNow = Date(); save()
-                            }))
-                        if let departure = visit.departureAt {
-                            DatePicker("Departure", selection: Binding(
-                                get: { Date(timeIntervalSince1970: self.visit?.departureAt ?? departure) },
-                                set: { self.visit?.departureAt = $0.timeIntervalSince1970; paceNow = Date(); save() }),
-                                displayedComponents: [.date, .hourAndMinute])
-                            Stepper("Minutes per stop: \(visit.minutesPerStop)", value: Binding(
-                                get: { self.visit?.minutesPerStop ?? 10 },
-                                set: { self.visit?.minutesPerStop = $0; save() }), in: 1...240)
-                            Stepper("Transition buffer per stop: \(visit.transitionMinutes) minutes", value: Binding(
-                                get: { self.visit?.transitionMinutes ?? 5 },
-                                set: { self.visit?.transitionMinutes = $0; save() }), in: 0...240)
-                            if let pace = VisitPace.evaluate(visit, at: paceNow) {
-                                Text("\(pace.unviewedCount) stops left · \(Int(pace.estimatedSeconds / 60)) minutes estimated from your inputs")
-                                    .accessibilityIdentifier("pace.estimate")
-                                Text(pace.isOverdue ? "Overdue by \(Int(ceil(-pace.budgetSeconds / 60))) minutes" :
-                                     "\(Int(floor(pace.budgetSeconds / 60))) minutes spare")
-                                    .font(.headline)
-                                    .foregroundStyle(pace.isOverdue ? Color.red : Color.primary)
-                                    .accessibilityIdentifier("pace.budget")
-                                Text("No inferred transit, venue hours, or route guidance. Updates while app is open.")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    Section("Floor plan") {
-                        if let plan, let image {
-                            ScrollView([.horizontal, .vertical]) {
-                                let width = 300.0 * zoom
-                                let height = width * CGFloat(plan.height / plan.width)
-                                ZStack(alignment: .topLeading) {
-                                        Image(uiImage: image).resizable().frame(width: width, height: height)
-                                        ForEach(Array(visit.stops.enumerated()), id: \.element.id) { index, stop in
-                                            if let pin = stop.pin {
-                                                Button { select(stop) } label: {
-                                                    Text("\(index + 1)").font(.headline).frame(width: 44, height: 44)
-                                                        .background(.blue, in: Circle()).foregroundStyle(.white)
-                                                }
-                                                .position(x: min(max(pin.x * width, 22), max(width - 22, 22)),
-                                                          y: min(max(pin.y * height, 22), max(height - 22, 22)))
-                                                .accessibilityLabel("Pin \(index + 1), \(stop.title)")
-                                            }
-                                        }
-                                    }
-                                    .frame(width: width, height: height)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { location in
-                                        guard let pin = MapCoordinate.pin(x: Double(location.x), y: Double(location.y), width: Double(width), height: Double(height)) else { return }
-                                        if let selectedID, let index = self.visit?.stops.firstIndex(where: { $0.id == selectedID }) {
-                                            self.visit?.stops[index].pin = pin
-                                        } else {
-                                            self.visit?.stops.append(Stop(title: "Stop \(visit.stops.count + 1)", pin: pin))
-                                        }
-                                        save()
-                                    }
-                            }
-                            .frame(height: 320)
-                            Text("Floor plan, page \(plan.page + 1). The ordered stop list below lets you select, reorder and remove stops without gestures.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            HStack {
-                                Button("Zoom out") { zoom = max(1, zoom / 1.5) }
-                                Button("Zoom in") { zoom = min(4, zoom * 1.5) }
-                            }
-                        } else {
-                            Text("Import a floor plan you own or have permission to use.")
-                        }
-                        Button("Import image or PDF") { importing = true }
-                        #if DEBUG
-                        if MapFixture.enabled {
-                            Button("Import test fixture map") { Task { await importFixture() } }
-                                .accessibilityIdentifier("map.fixture")
-                        }
-                        #endif
-                        if let pdfData, pageCount > 1 {
-                            Stepper("PDF page \(page + 1) of \(pageCount)", value: $page, in: 0...(pageCount - 1))
-                            Button("Use selected page") { Task { await usePage(pdfData, page: page) } }
-                        }
-                    }
-                    Section("Ordered stops — select, then tap map to position") {
-                        if let selectedID, let index = visit.stops.firstIndex(where: { $0.id == selectedID }), plan != nil {
-                            Button("Place selected stop at map center") {
-                                self.visit?.stops[index].pin = Pin(x: 0.5, y: 0.5)
-                                save()
-                            }
-                            if visit.stops[index].pin != nil {
-                                Slider(value: Binding(
-                                    get: { self.visit?.stops.first(where: { $0.id == selectedID })?.pin?.x ?? 0.5 },
-                                    set: { value in
-                                        guard let i = self.visit?.stops.firstIndex(where: { $0.id == selectedID }) else { return }
-                                        self.visit?.stops[i].pin?.x = value; save()
-                                    }
-                                ), in: 0...1)
-                                .accessibilityLabel("Horizontal map position")
-                                Slider(value: Binding(
-                                    get: { self.visit?.stops.first(where: { $0.id == selectedID })?.pin?.y ?? 0.5 },
-                                    set: { value in
-                                        guard let i = self.visit?.stops.firstIndex(where: { $0.id == selectedID }) else { return }
-                                        self.visit?.stops[i].pin?.y = value; save()
-                                    }
-                                ), in: 0...1)
-                                .accessibilityLabel("Vertical map position")
-                            }
-                            Button("New stop") {
-                                self.selectedID = nil; name = ""; priority = .interested; nameFocused = false
-                            }
-                        }
-                        TextField("Exhibit name", text: $name).accessibilityIdentifier("stop.name")
-                            .focused($nameFocused)
-                        Picker("Priority", selection: $priority) {
-                            Text("Must-see").tag(Priority.mustSee)
-                            Text("Interested").tag(Priority.interested)
-                            Text("Bonus").tag(Priority.bonus)
-                        }
-                        Button(selectedID == nil ? "Add unpinned stop" : "Save stop") {
-                            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if let selectedID, let index = self.visit?.stops.firstIndex(where: { $0.id == selectedID }) {
-                                self.visit?.stops[index].title = trimmed
-                                self.visit?.stops[index].priority = priority
-                            } else {
-                                self.visit?.stops.append(Stop(title: trimmed, priority: priority))
-                            }
-                            selectedID = nil; name = ""; nameFocused = false; save()
-                        }
-                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        ForEach(Array(visit.stops.enumerated()), id: \.element.id) { index, stop in
-                            HStack {
-                                Button("\(index + 1). \(stop.title), \(stop.priority.rawValue)\(stop.pin == nil ? ", unpinned" : ", pinned")") { select(stop) }
-                                Spacer()
-                                if index > 0 { Button("Move up \(stop.title)") { move(index, index - 1) } }
-                                if index + 1 < visit.stops.count { Button("Move down \(stop.title)") { move(index, index + 1) } }
-                            }
-                            .buttonStyle(.borderless)
-                        }
-                        .onDelete { offsets in
-                            self.visit?.stops.remove(atOffsets: offsets)
-                            selectedID = nil; save()
-                        }
-                    }
+                    paceSection(visit)
+                    mapSection(visit)
+                    stopSection(visit)
                 } else {
                     Button("Start local visit") { visit = Visit(title: "My visit"); save() }
                         .disabled(store == nil)
@@ -184,6 +48,17 @@ struct ContentView: View {
                 case .failure(let error): errorText = error.localizedDescription
                 }
             }
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                Task { await addPhoto(item) }
+            }
+            .confirmationDialog("Delete this stop and its attached photos?", isPresented: Binding(
+                get: { pendingDeleteID != nil },
+                set: { if !$0 { pendingDeleteID = nil } }
+            ), titleVisibility: .visible) {
+                Button("Delete stop and photos", role: .destructive) { deleteSelectedStop() }
+                Button("Cancel", role: .cancel) { pendingDeleteID = nil }
+            }
             .task(id: store != nil) { await load() }
             // Foreground-only pacing: wall-clock sleep, so background resume and user
             // wall-clock changes recompute on the next tick without timers or alarms.
@@ -196,7 +71,315 @@ struct ContentView: View {
         }
     }
 
-    private func select(_ stop: Stop) { selectedID = stop.id; name = stop.title; priority = stop.priority }
+    private func paceSection(_ visit: Visit) -> some View {
+        Section("Visit pace — your estimates, not travel times") {
+            Toggle("Set departure deadline", isOn: Binding(
+                get: { self.visit?.departureAt != nil },
+                set: { enabled in
+                    self.visit?.departureAt = enabled ? Date().addingTimeInterval(2 * 3600).timeIntervalSince1970 : nil
+                    paceNow = Date()
+                    save()
+                }
+            ))
+            if let departure = visit.departureAt {
+                DatePicker("Departure", selection: Binding(
+                    get: { Date(timeIntervalSince1970: self.visit?.departureAt ?? departure) },
+                    set: { self.visit?.departureAt = $0.timeIntervalSince1970; paceNow = Date(); save() }
+                ), displayedComponents: [.date, .hourAndMinute])
+                Stepper("Minutes per stop: \(visit.minutesPerStop)", value: Binding(
+                    get: { self.visit?.minutesPerStop ?? 10 },
+                    set: { self.visit?.minutesPerStop = $0; save() }
+                ), in: 1...240)
+                Stepper("Transition buffer per stop: \(visit.transitionMinutes) minutes", value: Binding(
+                    get: { self.visit?.transitionMinutes ?? 5 },
+                    set: { self.visit?.transitionMinutes = $0; save() }
+                ), in: 0...240)
+                if let pace = VisitPace.evaluate(visit, at: paceNow) {
+                    Text("\(pace.unviewedCount) stops left · \(Int(pace.estimatedSeconds / 60)) minutes estimated from your inputs")
+                        .accessibilityIdentifier("pace.estimate")
+                    Text(pace.isOverdue ? "Overdue by \(Int(ceil(-pace.budgetSeconds / 60))) minutes" :
+                         "\(Int(floor(pace.budgetSeconds / 60))) minutes spare")
+                        .font(.headline)
+                        .foregroundStyle(pace.isOverdue ? Color.red : Color.primary)
+                        .accessibilityIdentifier("pace.budget")
+                    Text("No inferred transit, venue hours, or route guidance. Updates while app is open.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func mapSection(_ visit: Visit) -> some View {
+        Section("Floor plan") {
+            if let plan, let image {
+                mapCanvas(visit, plan: plan, image: image)
+            } else {
+                Text("Import a floor plan you own or have permission to use.")
+            }
+            Button("Import image or PDF") { importing = true }
+            #if DEBUG
+            if MapFixture.enabled {
+                Button("Import test fixture map") { Task { await importFixture() } }
+                    .accessibilityIdentifier("map.fixture")
+            }
+            #endif
+            if let pdfData, pageCount > 1 {
+                Stepper("PDF page \(page + 1) of \(pageCount)", value: $page, in: 0...(pageCount - 1))
+                Button("Use selected page") { Task { await usePage(pdfData, page: page) } }
+            }
+        }
+    }
+
+    private func mapCanvas(_ visit: Visit, plan: FloorPlan, image: UIImage) -> some View {
+        let width = 300.0 * zoom
+        let height = width * CGFloat(plan.height / plan.width)
+        return VStack(alignment: .leading) {
+            ScrollView([.horizontal, .vertical]) {
+                ZStack(alignment: .topLeading) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .frame(width: width, height: height)
+                    ForEach(Array(visit.stops.enumerated()), id: \.element.id) { index, stop in
+                        if let pin = stop.pin {
+                            Button { select(stop) } label: {
+                                Text("\(index + 1)")
+                                    .font(.headline)
+                                    .frame(width: 44, height: 44)
+                                    .background(.blue, in: Circle())
+                                    .foregroundStyle(.white)
+                            }
+                            .position(x: min(max(pin.x * width, 22), max(width - 22, 22)),
+                                      y: min(max(pin.y * height, 22), max(height - 22, 22)))
+                            .accessibilityLabel("Pin \(index + 1), \(stop.title)")
+                        }
+                    }
+                }
+                .frame(width: width, height: height)
+                .contentShape(Rectangle())
+                .onTapGesture { location in placePin(location, width: width, height: height, visit: visit) }
+            }
+            .frame(height: 320)
+            Text("Floor plan, page \(plan.page + 1). The ordered stop list below lets you select, reorder and remove stops without gestures.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("Zoom out") { zoom = max(1, zoom / 1.5) }
+                Button("Zoom in") { zoom = min(4, zoom * 1.5) }
+            }
+        }
+    }
+
+    private func placePin(_ location: CGPoint, width: Double, height: Double, visit: Visit) {
+        guard let pin = MapCoordinate.pin(x: Double(location.x), y: Double(location.y),
+                                          width: width, height: height) else { return }
+        if let selectedID, let index = self.visit?.stops.firstIndex(where: { $0.id == selectedID }) {
+            self.visit?.stops[index].pin = pin
+        } else {
+            self.visit?.stops.append(Stop(title: "Stop \(visit.stops.count + 1)", pin: pin))
+        }
+        save()
+    }
+
+    private func stopSection(_ visit: Visit) -> some View {
+        Section("Ordered stops — select, then tap map to position") {
+            if let selectedID, let index = visit.stops.firstIndex(where: { $0.id == selectedID }), plan != nil {
+                Button("Place selected stop at map center") {
+                    self.visit?.stops[index].pin = Pin(x: 0.5, y: 0.5)
+                    save()
+                }
+                if visit.stops[index].pin != nil {
+                    pinSlider("Horizontal map position", horizontal: true)
+                    pinSlider("Vertical map position", horizontal: false)
+                }
+                Button("New stop") {
+                    self.selectedID = nil
+                    name = ""
+                    note = ""
+                    priority = .interested
+                    stopAttachments = []
+                    photoPreviews = [:]
+                    nameFocused = false
+                }
+            }
+            TextField("Exhibit name", text: $name)
+                .accessibilityIdentifier("stop.name")
+                .focused($nameFocused)
+            Picker("Priority", selection: $priority) {
+                Text("Must-see").tag(Priority.mustSee)
+                Text("Interested").tag(Priority.interested)
+                Text("Bonus").tag(Priority.bonus)
+            }
+            if let selectedID, let index = visit.stops.firstIndex(where: { $0.id == selectedID }) {
+                journalEditor(visit.stops[index])
+            }
+            Button(selectedID == nil ? "Add unpinned stop" : "Save stop") { saveSelectedStop() }
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            ForEach(Array(visit.stops.enumerated()), id: \.element.id) { index, stop in
+                stopRow(index, stop: stop, count: visit.stops.count)
+            }
+        }
+    }
+
+    private func pinSlider(_ label: String, horizontal: Bool) -> some View {
+        Slider(value: Binding(
+            get: {
+                guard let selectedID,
+                      let stop = self.visit?.stops.first(where: { $0.id == selectedID }),
+                      let pin = stop.pin else { return 0.5 }
+                return horizontal ? pin.x : pin.y
+            },
+            set: { value in
+                guard let selectedID,
+                      let index = self.visit?.stops.firstIndex(where: { $0.id == selectedID }),
+                      var pin = self.visit?.stops[index].pin else { return }
+                if horizontal { pin.x = value } else { pin.y = value }
+                self.visit?.stops[index].pin = pin
+                save()
+            }
+        ), in: 0...1)
+        .accessibilityLabel(label)
+    }
+
+    private func journalEditor(_ stop: Stop) -> some View {
+        Group {
+            Text("Private exhibit notes")
+                .font(.headline)
+            TextEditor(text: $note)
+                .frame(minHeight: 100)
+                .accessibilityLabel("Private exhibit notes")
+                .accessibilityIdentifier("stop.note")
+            Button(stop.state == .viewed ? "Undo viewed" : "Mark viewed") { toggleViewed(stop.id) }
+                .accessibilityIdentifier("stop.toggleViewed")
+            PhotosPicker(selection: $photoItem, matching: .images) {
+                Label("Add a private photo", systemImage: "photo")
+            }
+            .accessibilityIdentifier("stop.addPhoto")
+            ForEach(stopAttachments, id: \.id) { attachment in
+                photoRow(attachment)
+            }
+            Button("Delete stop", role: .destructive) { pendingDeleteID = stop.id }
+                .accessibilityIdentifier("stop.delete")
+        }
+    }
+
+    private func photoRow(_ attachment: Attachment) -> some View {
+        HStack {
+            if let preview = photoPreviews[attachment.id] {
+                Image(uiImage: preview)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 96, maxHeight: 72)
+            }
+            Text("Attached photo")
+            Spacer()
+            Button("Remove photo") { Task { await removePhoto(attachment.id) } }
+                .accessibilityLabel("Remove attached photo")
+        }
+    }
+
+    private func toggleViewed(_ id: String) {
+        guard let index = visit?.stops.firstIndex(where: { $0.id == id }) else { return }
+        visit?.stops[index].note = note
+        let wasViewed = visit?.stops[index].state == .viewed
+        visit?.stops[index].state = wasViewed ? .unviewed : .viewed
+        visit?.stops[index].viewedAt = wasViewed ? nil : Date().timeIntervalSince1970
+        save()
+    }
+
+    private func saveSelectedStop() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let selectedID, let index = visit?.stops.firstIndex(where: { $0.id == selectedID }) {
+            visit?.stops[index].title = trimmed
+            visit?.stops[index].priority = priority
+            visit?.stops[index].note = note
+        } else {
+            visit?.stops.append(Stop(title: trimmed, priority: priority))
+        }
+        selectedID = nil
+        name = ""
+        note = ""
+        stopAttachments = []
+        photoPreviews = [:]
+        nameFocused = false
+        save()
+    }
+
+    private func stopRow(_ index: Int, stop: Stop, count: Int) -> some View {
+        HStack {
+            Button("\(index + 1). \(stop.title), \(stop.priority.rawValue), \(stop.state.rawValue)\(stop.pin == nil ? ", unpinned" : ", pinned")") {
+                select(stop)
+            }
+            Spacer()
+            if index > 0 { Button("Move up \(stop.title)") { move(index, index - 1) } }
+            if index + 1 < count { Button("Move down \(stop.title)") { move(index, index + 1) } }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private func select(_ stop: Stop) {
+        selectedID = stop.id; name = stop.title; note = stop.note; priority = stop.priority
+        stopAttachments = []; photoPreviews = [:]
+        Task { await loadStopAttachments(stopID: stop.id) }
+    }
+    private func loadStopAttachments(stopID: String) async {
+        guard let store, let visit else { return }
+        do {
+            let attachments = try await store.attachments(visitID: visit.id).filter { $0.stopID == stopID && ($0.type == .jpeg || $0.type == .png) }
+            var previews: [String: UIImage] = [:]
+            for attachment in attachments {
+                if let image = UIImage(data: try await store.attachmentData(id: attachment.id)) {
+                    previews[attachment.id] = image
+                }
+            }
+            guard selectedID == stopID else { return }
+            stopAttachments = attachments; photoPreviews = previews
+        } catch { errorText = error.localizedDescription }
+    }
+    private func addPhoto(_ item: PhotosPickerItem) async {
+        defer { photoItem = nil }
+        guard let store, let visit, let stopID = selectedID else { return }
+        do {
+            guard let source = try await item.loadTransferable(type: Data.self),
+                  !source.isEmpty else { throw StorageError.invalidData }
+            guard source.count <= VisitStore.maximumAssetBytes else { throw StorageError.oversizedAsset }
+            guard let decoded = UIImage(data: source) else { throw StorageError.invalidData }
+            let width = Double(decoded.size.width * decoded.scale)
+            let height = Double(decoded.size.height * decoded.scale)
+            guard width.isFinite, height.isFinite, width > 0, height > 0,
+                  width <= 10_000, height <= 10_000, width * height <= 25_000_000,
+                  let data = decoded.jpegData(compressionQuality: 0.9),
+                  !data.isEmpty, data.count <= VisitStore.maximumAssetBytes else { throw StorageError.oversizedAsset }
+            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try data.write(to: temporary, options: .atomic)
+            defer { try? FileManager.default.removeItem(at: temporary) }
+            let attachment = try await store.importAsset(from: temporary, visitID: visit.id, stopID: stopID,
+                                                          type: .jpeg, width: width, height: height)
+            guard selectedID == stopID else { return }
+            stopAttachments.append(attachment)
+            photoPreviews[attachment.id] = UIImage(data: data)
+            errorText = nil
+        } catch { errorText = error.localizedDescription }
+    }
+    private func removePhoto(_ id: String) async {
+        guard let store else { return }
+        do {
+            try await store.deleteAttachment(id: id)
+            stopAttachments.removeAll { $0.id == id }
+            photoPreviews[id] = nil
+        } catch { errorText = error.localizedDescription }
+    }
+    private func deleteSelectedStop() {
+        guard let pendingDeleteID, let visit,
+              let index = visit.stops.firstIndex(where: { $0.id == pendingDeleteID }) else {
+            self.pendingDeleteID = nil
+            return
+        }
+        self.visit?.stops.remove(at: index)
+        self.pendingDeleteID = nil
+        selectedID = nil; name = ""; note = ""; stopAttachments = []; photoPreviews = [:]
+        save()
+    }
     #if DEBUG
     private func importFixture() async {
         do { pdfData = nil; pageCount = 0; try await persist(MapFixture.pngData(), page: 0) }
