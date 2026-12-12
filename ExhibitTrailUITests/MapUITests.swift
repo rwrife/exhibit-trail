@@ -1,6 +1,16 @@
 import XCTest
 
 final class MapUITests: XCTestCase {
+    private func tapSaveStop(in app: XCUIApplication) {
+        let saveButton = app.buttons["Save stop"]
+        for _ in 0..<8 {
+            if saveButton.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 5), "Save stop control is reachable")
+        saveButton.tap()
+    }
+
     func testMapPinningAndOrderedStopEditing() {
         let app = XCUIApplication()
         app.launchArguments.append("-ExhibitUITestFixture")
@@ -165,7 +175,7 @@ final class MapUITests: XCTestCase {
         notes.tap()
         notes.typeText("A quiet moment by the window.")
         app.buttons["stop.toggleViewed"].tap()
-        app.buttons["Save stop"].tap()
+        tapSaveStop(in: app)
 
         app.terminate()
         app.launch()
@@ -174,7 +184,7 @@ final class MapUITests: XCTestCase {
         viewedStop.tap()
         XCTAssertEqual(app.textViews["stop.note"].value as? String, "A quiet moment by the window.")
         app.buttons["stop.toggleViewed"].tap()
-        app.buttons["Save stop"].tap()
+        tapSaveStop(in: app)
 
         let unviewedStop = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Quiet Gallery' AND label CONTAINS 'unviewed'")).firstMatch
         XCTAssertTrue(unviewedStop.waitForExistence(timeout: 5), "Viewed state can be undone")
