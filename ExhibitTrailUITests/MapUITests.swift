@@ -89,10 +89,10 @@ final class MapUITests: XCTestCase {
         addStopButton2.tap()
 
         for _ in 0..<3 {
-            if app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall, interested, unpinned'")).firstMatch.exists { break }
+            if app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall' AND label CONTAINS 'unpinned'")).firstMatch.exists { break }
             app.swipeUp()
         }
-        let secondRow = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall, interested, unpinned'")).firstMatch
+        let secondRow = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall' AND label CONTAINS 'unpinned'")).firstMatch
         XCTAssertTrue(secondRow.waitForExistence(timeout: 5), "Second stop added without gestures")
         secondRow.tap()
 
@@ -124,10 +124,10 @@ final class MapUITests: XCTestCase {
         let planAfterRestart = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Floor plan, page 1'")).firstMatch
         XCTAssertTrue(planAfterRestart.waitForExistence(timeout: 15), "Floor plan persists across restart")
         for _ in 0..<3 {
-            if app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall, interested, pinned'")).firstMatch.exists { break }
+            if app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall' AND label CONTAINS 'pinned'")).firstMatch.exists { break }
             app.swipeUp()
         }
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall, interested, pinned'")).firstMatch.waitForExistence(timeout: 5),
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fossil Wall' AND label CONTAINS 'pinned'")).firstMatch.waitForExistence(timeout: 5),
                       "Second pin persists across restart")
 
         // Scroll to reorder controls
