@@ -262,6 +262,9 @@ struct ContentView: View {
                             }
                         }
                         Button("Prepare CSV summary") { Task { await exportCSV() } }
+                        Text("CSV contains exhibit names, viewing state, timestamps, and private notes.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                         if let csvShareURL {
                             ShareLink(item: csvShareURL) {
                                 Label("Share CSV summary", systemImage: "square.and.arrow.up")

@@ -139,7 +139,7 @@ public enum VisitCSV {
                 safeText(stop.title),
                 stop.priority.rawValue,
                 stop.state.rawValue,
-                stop.viewedAt.map(String.init) ?? "",
+                stop.viewedAt.map { String($0) } ?? "",
                 safeText(stop.note)
             ].map(quote).joined(separator: ",")
         })
