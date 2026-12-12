@@ -146,6 +146,7 @@ final class MapUITests: XCTestCase {
         XCTAssertFalse(storeID.isEmpty, "Isolated store id present")
         app.terminate()
         app.launch()
+        app.buttons["Map"].tap()
         let planAfterRestart = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Floor plan, page 1'")).firstMatch
         XCTAssertTrue(planAfterRestart.waitForExistence(timeout: 15), "Floor plan persists across restart")
         for _ in 0..<3 {
