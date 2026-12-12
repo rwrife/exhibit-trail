@@ -94,15 +94,14 @@ final class MapUITests: XCTestCase {
         let pinnedRow = app.buttons.matching(NSPredicate(format: "label CONTAINS 'pinned'")).firstMatch
         XCTAssertTrue(pinnedRow.waitForExistence(timeout: 5), "Row reflects pinned state")
 
-        // 6. Add a second stop through the gesture-free list controls, then position it with the
-        // accessible placement controls (canvas taps re-pin the selected stop; both paths are real UX).
-        for _ in 0..<3 {
-            if app.buttons["Add unpinned stop"].exists || app.buttons["Save stop"].exists { break }
-            app.swipeUp()
+        // 6. Start a fresh stop from the editor, then position it with the accessible placement controls.
+        let newStopButton = app.buttons["New stop"]
+        for _ in 0..<5 {
+            if newStopButton.exists { break }
+            app.swipeDown()
         }
-        if app.buttons["New stop"].exists {
-            app.buttons["New stop"].tap()
-        }
+        XCTAssertTrue(newStopButton.waitForExistence(timeout: 5), "New stop control is reachable")
+        newStopButton.tap()
         let nameField2 = app.textFields["stop.name"]
         XCTAssertTrue(nameField2.waitForExistence(timeout: 5), "Exhibit name field reachable again")
         nameField2.tap()
