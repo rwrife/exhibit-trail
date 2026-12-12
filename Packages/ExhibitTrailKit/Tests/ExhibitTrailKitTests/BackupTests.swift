@@ -86,8 +86,8 @@ private let backupPNG = Data([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])
 
         let tooLarge = Data(repeating: 0, count: VisitBackup.maximumArchiveBytes + 1)
         #expect(throws: StorageError.oversizedArchive) { _ = try VisitBackup.decode(tooLarge) }
-        var oversizedData = backupPNG
-        oversizedData.append(contentsOf: Data(repeating: 1, count: VisitStore.maximumAssetBytes + 1 - backupPNG.count))
+        var oversizedData = Data(repeating: 1, count: VisitStore.maximumAssetBytes + 1)
+        oversizedData.replaceSubrange(0..<backupPNG.count, with: backupPNG)
         let oversizedAsset = BackupAsset(id: "66666666-6666-6666-6666-666666666666",
                                          stopID: nil, type: .png, width: 1, height: 1,
                                          data: oversizedData)
@@ -98,11 +98,11 @@ private let backupPNG = Data([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])
 
     @Test func csvEscapesSpreadsheetFormulasAndQuotes() throws {
         let visit = Visit(title: "Museum", stops: [
-            Stop(title: "=HYPERLINK(\"https://example.invalid\")", note: "  @SUM(A1:A2)"),
+            Stop(title: "=HYPERLINK(\"museum\")", note: "  @SUM(A1:A2)"),
             Stop(title: "Safe", note: "\t=1+1")
         ])
         let csv = String(decoding: try VisitCSV.data(for: visit), as: UTF8.self)
-        #expect(csv.contains("\"'=HYPERLINK(\"\"https://example.invalid\"\")\""))
+        #expect(csv.contains("\"'=HYPERLINK(\"\"museum\"\")\""))
         #expect(csv.contains("\"'  @SUM(A1:A2)\""))
         #expect(csv.contains("\"'\t=1+1\""))
     }

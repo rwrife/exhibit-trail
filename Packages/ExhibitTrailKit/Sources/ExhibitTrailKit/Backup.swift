@@ -132,8 +132,8 @@ public enum VisitCSV {
     public static func data(for visit: Visit) throws -> Data {
         try validateBackupVisit(visit)
         var rows = ["position,id,title,priority,state,viewed_at,note"]
-        rows.append(contentsOf: visit.stops.enumerated().map { index, stop in
-            [
+        for (index, stop) in visit.stops.enumerated() {
+            let row = [
                 String(index + 1),
                 stop.id,
                 safeText(stop.title),
@@ -142,7 +142,8 @@ public enum VisitCSV {
                 stop.viewedAt.map { String($0) } ?? "",
                 safeText(stop.note)
             ].map(quote).joined(separator: ",")
-        })
+            rows.append(row)
+        }
         return Data((rows.joined(separator: "\r\n") + "\r\n").utf8)
     }
 

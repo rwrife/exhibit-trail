@@ -346,7 +346,14 @@ struct ContentView: View {
             let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             guard values.isRegularFile == true, let size = values.fileSize,
                   size > 0, size <= VisitBackup.maximumArchiveBytes else { throw StorageError.oversizedArchive }
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            let input = try FileHandle(forReadingFrom: url)
+            defer { try? input.close() }
+            var data = Data()
+            while let chunk = try input.read(upToCount: min(65_536, VisitBackup.maximumArchiveBytes + 1 - data.count)),
+                  !chunk.isEmpty {
+                data.append(chunk)
+                guard data.count <= VisitBackup.maximumArchiveBytes else { throw StorageError.oversizedArchive }
+            }
             guard data.count == size else { throw StorageError.invalidData }
             let backup = try VisitBackup.decode(data)
             let storedVisits = try await store.visits()
