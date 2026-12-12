@@ -183,6 +183,7 @@ public actor VisitStore {
                 try file.close()
             }
 
+            let stagedFilenames = filenames
             try db.write { db in
                 let exists = try Int.fetchOne(db, sql: "SELECT 1 FROM visits WHERE id=?", arguments: [backup.visit.id]) != nil
                 guard !exists || replacingExisting else { throw StorageError.invalidData }
@@ -202,7 +203,7 @@ public actor VisitStore {
                                          stop.pin?.x, stop.pin?.y, stop.note, stop.state.rawValue, stop.viewedAt])
                 }
                 for asset in backup.assets {
-                    guard let filename = filenames[asset.id] else { throw StorageError.invalidData }
+                    guard let filename = stagedFilenames[asset.id] else { throw StorageError.invalidData }
                     try db.execute(sql: """
                         INSERT INTO attachments (id,visitID,stopID,filename,type,byteCount,width,height)
                         VALUES (?,?,?,?,?,?,?,?)
