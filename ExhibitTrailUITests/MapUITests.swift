@@ -11,6 +11,16 @@ final class MapUITests: XCTestCase {
         saveButton.tap()
     }
 
+    private func tapDeleteStop(in app: XCUIApplication) {
+        let deleteButton = app.buttons["stop.delete"]
+        for _ in 0..<8 {
+            if deleteButton.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(deleteButton.waitForExistence(timeout: 5), "Delete stop control is reachable")
+        deleteButton.tap()
+    }
+
     func testMapPinningAndOrderedStopEditing() {
         let app = XCUIApplication()
         app.launchArguments.append("-ExhibitUITestFixture")
@@ -189,7 +199,7 @@ final class MapUITests: XCTestCase {
         let unviewedStop = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Quiet Gallery' AND label CONTAINS 'unviewed'")).firstMatch
         XCTAssertTrue(unviewedStop.waitForExistence(timeout: 5), "Viewed state can be undone")
         unviewedStop.tap()
-        app.buttons["stop.delete"].tap()
+        tapDeleteStop(in: app)
         app.buttons["Delete stop and photos"].tap()
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Quiet Gallery'")).firstMatch.waitForExistence(timeout: 2),
                        "Explicit deletion removes the stop")
