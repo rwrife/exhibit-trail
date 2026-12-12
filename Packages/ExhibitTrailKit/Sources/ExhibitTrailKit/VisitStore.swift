@@ -146,14 +146,20 @@ public actor VisitStore {
             throw StorageError.invalidData
         }
         var backupAssets: [BackupAsset] = []
+        var totalAssetBytes = 0
         var plan: FloorPlan?
         if includingAssets {
             plan = try floorPlan(visitID: visitID)
             for attachment in try attachments(visitID: visitID) {
+                let data = try attachmentData(id: attachment.id)
+                guard data.count <= VisitBackup.maximumTotalAssetBytes - totalAssetBytes else {
+                    throw StorageError.oversizedArchive
+                }
+                totalAssetBytes += data.count
                 backupAssets.append(BackupAsset(
                     id: attachment.id, stopID: attachment.stopID, type: attachment.type,
                     width: attachment.width, height: attachment.height,
-                    data: try attachmentData(id: attachment.id)
+                    data: data
                 ))
             }
         }
