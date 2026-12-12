@@ -45,7 +45,8 @@ final class MapUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Ancient Pottery'")).firstMatch.waitForExistence(timeout: 5),
                       "Unpinned stop appeared in list")
 
-        // 3. Import fixture floor plan
+        // 3. The app opens in Visit; use the Map workspace for its fixture and zoom controls.
+        app.buttons["Map"].tap()
         let importButton = app.buttons["map.fixture"]
         XCTAssertTrue(importButton.waitForExistence(timeout: 5), "Import test fixture map button exists")
         importButton.tap()
@@ -59,8 +60,8 @@ final class MapUITests: XCTestCase {
         XCTAssertTrue(zoomOutButton.exists, "Zoom out button exists")
         zoomOutButton.tap()
 
-        // 5. Select stop, then tap floor plan to place pin
-        // In SwiftUI, Form/List lazy rows scroll off-screen when the floor plan renders above them.
+        // 5. Visit owns stop editing and accessible pin placement.
+        app.buttons["Visit"].tap()
         for _ in 0..<3 {
             if app.buttons.matching(NSPredicate(format: "label CONTAINS 'Ancient Pottery'")).firstMatch.exists { break }
             app.swipeUp()
@@ -79,11 +80,13 @@ final class MapUITests: XCTestCase {
         XCTAssertTrue(firstPlace.waitForExistence(timeout: 5), "First stop place control exists")
         firstPlace.tap()
 
-        // Pin button should now exist
+        // Pins are visible in the Map workspace.
+        app.buttons["Map"].tap()
         let pin = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Pin 1'")).firstMatch
         XCTAssertTrue(pin.waitForExistence(timeout: 5), "Pin 1 exists on map")
 
-        // Scroll down to check list row now reflects pinned state
+        // Visit reflects the pin state and exposes stop editing.
+        app.buttons["Visit"].tap()
         for _ in 0..<3 {
             if app.buttons.matching(NSPredicate(format: "label CONTAINS 'pinned'")).firstMatch.exists { break }
             app.swipeUp()
@@ -123,16 +126,19 @@ final class MapUITests: XCTestCase {
         let placeButton = app.buttons["Place selected stop at map center"]
         XCTAssertTrue(placeButton.waitForExistence(timeout: 5), "Accessible placement control exists")
         placeButton.tap()
+        app.buttons["Map"].tap()
         let pin2 = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Pin 2'")).firstMatch
         XCTAssertTrue(pin2.waitForExistence(timeout: 5), "Second stop pinned via accessible control")
 
-        // Move pin 2 off the centre so both pins are distinct; proves coordinate editing persists.
+        // Visit exposes coordinate editing; both workspaces retain the same map state.
+        app.buttons["Visit"].tap()
         let xSlider = app.sliders["Horizontal map position"]
         XCTAssertTrue(xSlider.waitForExistence(timeout: 5), "Accessible horizontal coordinate control")
         xSlider.adjust(toNormalizedSliderPosition: 0.25)
         let ySlider = app.sliders["Vertical map position"]
         XCTAssertTrue(ySlider.exists, "Accessible vertical coordinate control")
         ySlider.adjust(toNormalizedSliderPosition: 0.25)
+        app.buttons["Map"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Pin 2'")).firstMatch.exists,
                       "Both pins still present after coordinate edits")
 
