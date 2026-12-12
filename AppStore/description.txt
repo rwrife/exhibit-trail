@@ -1,20 +1,20 @@
 Exhibit Trail — A calmer museum visit
 
-PLANNED LISTING DRAFT — not a released app. Review against implemented features before publishing.
+PRE-RELEASE LISTING DRAFT — not a released app.
 
 Bring your own floor plan. Choose what you want to see. Keep your impressions private.
 
-Exhibit Trail is being developed as an offline iPhone companion for museum and gallery visitors with limited time. The planned workflow lets you import a map photo or PDF page, pin a personal shortlist, choose an order, and keep the next exhibit close at hand.
+Exhibit Trail is an offline iPhone companion for museum and gallery visitors with limited time. Import a floor-plan photo or PDF, pin a personal shortlist, choose its order, and keep the next exhibit close at hand.
 
-Planned features:
+Features:
 • Mark stops as must-see, interested, or bonus.
-• Pace a visit against your own departure target and estimated room-transition buffer.
-• Check exhibits off with undo and record your impressions.
-• Attach photos you select, without library-wide access.
-• Export CSV summaries and versioned JSON backups with chosen attachments.
+• Pace a visit against your departure target and estimated room-transition buffer.
+• Mark exhibits viewed, undo the action, and record private notes.
+• Attach copies of photos selected through Apple's photo picker; no full-library access is requested.
+• Export CSV summaries or versioned JSON backups. Map and photo copies are included only when you opt in; preview a backup before restoring it.
 
-Your visit data is intended to stay on your iPhone. No accounts, cloud sync, advertising, indoor beacons, or location tracking are planned.
+Your visit data stays on your iPhone unless you choose to share an export. No accounts, cloud sync, advertising, indoor beacons, or location tracking are used.
 
 The pacing display is an estimate based on your inputs, not navigation, confirmed opening hours, or a guarantee that you will reach every exhibit. Use floor plans you have permission to import and share.
 
-Standard native iPhone app planned. Native iPad support is disabled. Dual-screen presentation is a future design target, not an available feature.
+Standard native iPhone app. Native iPad support is disabled. The map and visit controls switch in one screen; a dual-screen presentation is a future design target, not an available feature.

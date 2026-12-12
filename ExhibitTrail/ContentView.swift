@@ -1,15 +1,29 @@
 import SwiftUI
 import PDFKit
 import PhotosUI
+import ImageIO
 import UniformTypeIdentifiers
 import ExhibitTrailKit
 
+private enum ImportPurpose: Equatable {
+    case map
+    case backup
+}
+
 struct ContentView: View {
     let store: VisitStore?
+    @AppStorage("exhibitTrail.activeVisitID") private var activeVisitID = ""
     @State private var visit: Visit?
+    @State private var workspacePanel: WorkspacePanel = .visit
     @State private var plan: FloorPlan?
     @State private var image: UIImage?
     @State private var importing = false
+    @State private var importPurpose: ImportPurpose = .map
+    @State private var includeBackupAssets = false
+    @State private var jsonShareURL: URL?
+    @State private var csvShareURL: URL?
+    @State private var pendingRestore: VisitBackup?
+    @State private var restoreWouldReplace = false
     @State private var errorText: String?
     @State private var zoom: CGFloat = 1
     @State private var name = ""
@@ -28,23 +42,48 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var paceNow = Date()
 
+    private var restoreDescription: String {
+        guard let backup = pendingRestore else { return "" }
+        let preview = backup.preview
+        let action = restoreWouldReplace ? "This replaces the visit with the same ID." :
+            "This adds the visit and makes it active on this device."
+        let assets = preview.includesAssets ?
+            " It contains \(preview.assetCount) copied asset(s)." : " It contains no copied map or photo assets."
+        let rights = preview.includesFloorPlan ? " Only restore/share a floor plan you have rights to use." : ""
+        return "\(preview.title) · \(preview.stopCount) stops. \(action)\(assets)\(rights)"
+    }
+
     var body: some View {
         NavigationStack {
-            List {
+            ExhibitWorkspaceLayout(selection: $workspacePanel) {
+                List {
                 if let visit {
-                    paceSection(visit)
-                    mapSection(visit)
-                    stopSection(visit)
+                    if workspacePanel == .visit {
+                        paceSection(visit)
+                    }
+                    if workspacePanel == .map {
+                        mapSection(visit)
+                    }
+                    if workspacePanel == .visit {
+                        stopSection(visit)
+                        backupSection
+                    }
                 } else {
-                    Button("Start local visit") { visit = Visit(title: "My visit"); save() }
+                    Button("Start local visit") {
+                        let newVisit = Visit(title: "My visit")
+                        visit = newVisit; activeVisitID = newVisit.id; save()
+                    }
                         .disabled(store == nil)
                 }
                 if let errorText { Text(errorText).foregroundStyle(.red).accessibilityIdentifier("visit.error") }
-            }
+                }
             .navigationTitle("Exhibit Trail")
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.png, .jpeg, .pdf]) { result in
+            .fileImporter(isPresented: $importing,
+                          allowedContentTypes: importPurpose == .map ? [.png, .jpeg, .pdf] : [.json]) { result in
                 switch result {
-                case .success(let url): Task { await importPlan(url) }
+                case .success(let url):
+                    if importPurpose == .map { Task { await importPlan(url) } }
+                    else { Task { await previewRestore(url) } }
                 case .failure(let error): errorText = error.localizedDescription
                 }
             }
@@ -59,6 +98,19 @@ struct ContentView: View {
                 Button("Delete stop and photos", role: .destructive) { deleteSelectedStop() }
                 Button("Cancel", role: .cancel) { pendingDeleteID = nil }
             }
+            .alert("Restore backup?", isPresented: Binding(
+                get: { pendingRestore != nil },
+                set: { if !$0 { pendingRestore = nil } }
+            )) {
+                if restoreWouldReplace {
+                    Button("Replace visit", role: .destructive) { Task { await applyRestore() } }
+                } else {
+                    Button("Restore visit") { Task { await applyRestore() } }
+                }
+                Button("Cancel", role: .cancel) { pendingRestore = nil }
+            } message: {
+                Text(restoreDescription)
+            }
             .task(id: store != nil) { await load() }
             // Foreground-only pacing: wall-clock sleep, so background resume and user
             // wall-clock changes recompute on the next tick without timers or alarms.
@@ -66,6 +118,7 @@ struct ContentView: View {
                 while !Task.isCancelled {
                     paceNow = Date()
                     try? await Task.sleep(for: .seconds(30))
+                }
                 }
             }
         }
@@ -117,7 +170,7 @@ struct ContentView: View {
             } else {
                 Text("Import a floor plan you own or have permission to use.")
             }
-            Button("Import image or PDF") { importing = true }
+            Button("Import image or PDF") { beginImport(.map) }
             #if DEBUG
             if MapFixture.enabled {
                 Button("Import test fixture map") { Task { await importFixture() } }
@@ -149,15 +202,17 @@ struct ContentView: View {
                                     .background(.blue, in: Circle())
                                     .foregroundStyle(.white)
                             }
-                            .position(x: min(max(pin.x * width, 22), max(width - 22, 22)),
-                                      y: min(max(pin.y * height, 22), max(height - 22, 22)))
+                            .position(
+                                x: min(max(pin.x * width, 22), max(width - 22, 22)),
+                                y: min(max(pin.y * height, 22), max(height - 22, 22))
+                            )
                             .accessibilityLabel("Pin \(index + 1), \(stop.title)")
                         }
                     }
                 }
                 .frame(width: width, height: height)
                 .contentShape(Rectangle())
-                .onTapGesture { location in placePin(location, width: width, height: height, visit: visit) }
+                .onTapGesture(perform: { location in placePin(location, width: width, height: height, visit: visit) })
             }
             .frame(height: 320)
             Text("Floor plan, page \(plan.page + 1). The ordered stop list below lets you select, reorder and remove stops without gestures.")
@@ -166,6 +221,8 @@ struct ContentView: View {
             HStack {
                 Button("Zoom out") { zoom = max(1, zoom / 1.5) }
                 Button("Zoom in") { zoom = min(4, zoom * 1.5) }
+                Text("Zoom: \(Int(zoom * 100))%")
+                    .accessibilityIdentifier("map.zoomLevel")
             }
         }
     }
@@ -317,10 +374,129 @@ struct ContentView: View {
         .buttonStyle(.borderless)
     }
 
+    private var backupSection: some View {
+        Section("Backup & export") {
+            Toggle("Include floor plan and photos", isOn: $includeBackupAssets)
+            if includeBackupAssets {
+                Text(plan == nil
+                     ? "Photo copies are included only when this option is on."
+                     : "Only export maps you own or have permission to share. Photo copies are included only when this option is on.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Button("Prepare JSON backup") { Task { await exportBackup() } }
+            if let jsonShareURL {
+                ShareLink(item: jsonShareURL) {
+                    Label("Share JSON backup", systemImage: "square.and.arrow.up")
+                }
+            }
+            Button("Prepare CSV summary") { Task { await exportCSV() } }
+            Text("CSV contains exhibit names, viewing state, timestamps, and private notes.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if let csvShareURL {
+                ShareLink(item: csvShareURL) {
+                    Label("Share CSV summary", systemImage: "square.and.arrow.up")
+                }
+            }
+            Button("Restore JSON backup") { beginImport(.backup) }
+        }
+    }
+
     private func select(_ stop: Stop) {
         selectedID = stop.id; name = stop.title; note = stop.note; priority = stop.priority
         stopAttachments = []; photoPreviews = [:]
         Task { await loadStopAttachments(stopID: stop.id) }
+    }
+    private func beginImport(_ purpose: ImportPurpose) {
+        importPurpose = purpose
+        importing = true
+    }
+    private func previewRestore(_ url: URL) async {
+        guard let store else { return }
+        let granted = url.startAccessingSecurityScopedResource()
+        defer { if granted { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values.isRegularFile == true, let size = values.fileSize,
+                  size > 0, size <= VisitBackup.maximumArchiveBytes else { throw StorageError.oversizedArchive }
+            let input = try FileHandle(forReadingFrom: url)
+            defer { try? input.close() }
+            var data = Data()
+            while let chunk = try input.read(upToCount: min(65_536, VisitBackup.maximumArchiveBytes + 1 - data.count)),
+                  !chunk.isEmpty {
+                data.append(chunk)
+                guard data.count <= VisitBackup.maximumArchiveBytes else { throw StorageError.oversizedArchive }
+            }
+            guard data.count == size else { throw StorageError.invalidData }
+            let backup = try VisitBackup.decode(data)
+            let storedVisits = try await store.visits()
+            let exists = storedVisits.contains { $0.id == backup.visit.id }
+            pendingRestore = backup
+            restoreWouldReplace = exists
+            errorText = nil
+        } catch { errorText = error.localizedDescription }
+    }
+    private func applyRestore() async {
+        guard let store, let backup = pendingRestore else { return }
+        do {
+            await flushSave()
+            try await store.restore(backup, replacingExisting: restoreWouldReplace)
+            activeVisitID = backup.visit.id
+            visit = backup.visit
+            selectedID = nil; name = ""; note = ""; stopAttachments = []; photoPreviews = [:]
+            zoom = 1
+            if let restoredPlan = backup.floorPlan {
+                let data = try await store.attachmentData(id: restoredPlan.attachmentID)
+                let rendered = try render(data, page: restoredPlan.page)
+                plan = restoredPlan; image = rendered.image
+                if data.starts(with: Array("%PDF-".utf8)) {
+                    pdfData = data; pageCount = try validPDF(data).pageCount; page = restoredPlan.page
+                } else {
+                    pdfData = nil; pageCount = 0; page = 0
+                }
+            } else {
+                plan = nil; image = nil; pdfData = nil; pageCount = 0; page = 0
+            }
+            pendingRestore = nil
+            errorText = nil
+        } catch { errorText = error.localizedDescription }
+    }
+    private func persistCurrentVisit() async throws -> Visit {
+        guard let store, var snapshot = visit else { throw StorageError.invalidData }
+        await flushSave()
+        if let selectedID, let index = snapshot.stops.firstIndex(where: { $0.id == selectedID }) {
+            snapshot.stops[index].title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            snapshot.stops[index].priority = priority
+            snapshot.stops[index].note = note
+        }
+        try await store.save(snapshot)
+        visit = snapshot
+        return snapshot
+    }
+    private func exportBackup() async {
+        guard let store else { return }
+        do {
+            let current = try await persistCurrentVisit()
+            let backup = try await store.makeBackup(visitID: current.id, includingAssets: includeBackupAssets)
+            let data = try backup.encoded()
+            let destination = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ExhibitTrail-\(UUID().uuidString).json")
+            try data.write(to: destination, options: .atomic)
+            jsonShareURL = destination
+            errorText = nil
+        } catch { errorText = error.localizedDescription }
+    }
+    private func exportCSV() async {
+        do {
+            let current = try await persistCurrentVisit()
+            let data = try VisitCSV.data(for: current)
+            let destination = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ExhibitTrail-\(UUID().uuidString).csv")
+            try data.write(to: destination, options: .atomic)
+            csvShareURL = destination
+            errorText = nil
+        } catch { errorText = error.localizedDescription }
     }
     private func loadStopAttachments(stopID: String) async {
         guard let store, let visit else { return }
@@ -343,11 +519,22 @@ struct ContentView: View {
             guard let source = try await item.loadTransferable(type: Data.self),
                   !source.isEmpty else { throw StorageError.invalidData }
             guard source.count <= VisitStore.maximumAssetBytes else { throw StorageError.oversizedAsset }
-            guard let decoded = UIImage(data: source) else { throw StorageError.invalidData }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 4096,
+                kCGImageSourceShouldCacheImmediately: true
+            ]
+            guard let imageSource = CGImageSourceCreateWithData(source as CFData, nil),
+                  let thumbnail = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary) else {
+                throw StorageError.invalidData
+            }
+            let decoded = UIImage(cgImage: thumbnail)
             let width = Double(decoded.size.width * decoded.scale)
             let height = Double(decoded.size.height * decoded.scale)
             guard width.isFinite, height.isFinite, width > 0, height > 0,
                   width <= 10_000, height <= 10_000, width * height <= 25_000_000,
+                  // Re-encoding picker pixels intentionally drops source EXIF/location metadata.
                   let data = decoded.jpegData(compressionQuality: 0.9),
                   !data.isEmpty, data.count <= VisitStore.maximumAssetBytes else { throw StorageError.oversizedAsset }
             let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -409,8 +596,10 @@ struct ContentView: View {
     private func load() async {
         guard let store else { return }
         do {
-            visit = try await store.visits().first
+            let storedVisits = try await store.visits()
+            visit = storedVisits.first(where: { $0.id == activeVisitID }) ?? storedVisits.first
             if let visit {
+                activeVisitID = visit.id
                 plan = try await store.floorPlan(visitID: visit.id)
                 if let plan {
                     let data = try await store.attachmentData(id: plan.attachmentID)

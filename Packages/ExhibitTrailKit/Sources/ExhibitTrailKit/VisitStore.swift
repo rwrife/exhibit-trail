@@ -141,6 +141,110 @@ public actor VisitStore {
         }
     }
 
+    public func makeBackup(visitID: String, includingAssets: Bool) throws -> VisitBackup {
+        guard validID(visitID), let visit = try visits().first(where: { $0.id == visitID }) else {
+            throw StorageError.invalidData
+        }
+        var backupAssets: [BackupAsset] = []
+        var totalAssetBytes = 0
+        var plan: FloorPlan?
+        if includingAssets {
+            plan = try floorPlan(visitID: visitID)
+            for attachment in try attachments(visitID: visitID) {
+                let data = try attachmentData(id: attachment.id)
+                guard data.count <= VisitBackup.maximumTotalAssetBytes - totalAssetBytes else {
+                    throw StorageError.oversizedArchive
+                }
+                totalAssetBytes += data.count
+                backupAssets.append(BackupAsset(
+                    id: attachment.id, stopID: attachment.stopID, type: attachment.type,
+                    width: attachment.width, height: attachment.height,
+                    data: data
+                ))
+            }
+        }
+        let backup = VisitBackup(visit: visit, floorPlan: plan, assets: backupAssets)
+        try backup.validate()
+        return backup
+    }
+
+    /// Validates and stages every file before changing live database state.
+    public func restore(_ backup: VisitBackup, replacingExisting: Bool = false) throws {
+        try backup.validate()
+        try Self.safe(assets)
+        var staged: [String] = []
+        var filenames: [String: String] = [:]
+        do {
+            for asset in backup.assets {
+                let filename = UUID().uuidString.lowercased() + ".asset"
+                let destination = assets.appendingPathComponent(filename)
+                try Self.safe(destination)
+                guard !FileManager.default.fileExists(atPath: destination.path) else { throw StorageError.unsafePath }
+                staged.append(filename)
+                try asset.data.write(to: destination, options: .atomic)
+                filenames[asset.id] = filename
+                let file = try FileHandle(forWritingTo: destination)
+                defer { try? file.close() }
+                try file.synchronize()
+                try file.close()
+            }
+
+            let stagedFilenames = filenames
+            try db.write { db in
+                let exists = try Int.fetchOne(db, sql: "SELECT 1 FROM visits WHERE id=?", arguments: [backup.visit.id]) != nil
+                guard !exists || replacingExisting else { throw StorageError.invalidData }
+                if exists {
+                    try db.execute(sql: "DELETE FROM visits WHERE id=?", arguments: [backup.visit.id])
+                }
+                try db.execute(sql: """
+                    INSERT INTO visits (id,title,createdAt,departureAt,minutesPerStop,transitionMinutes)
+                    VALUES (?,?,?,?,?,?)
+                    """, arguments: [backup.visit.id, backup.visit.title, backup.visit.createdAt,
+                                     backup.visit.departureAt, backup.visit.minutesPerStop, backup.visit.transitionMinutes])
+                for (position, stop) in backup.visit.stops.enumerated() {
+                    try db.execute(sql: """
+                        INSERT INTO stops (id,visitID,position,title,priority,x,y,note,state,viewedAt)
+                        VALUES (?,?,?,?,?,?,?,?,?,?)
+                        """, arguments: [stop.id, backup.visit.id, position, stop.title, stop.priority.rawValue,
+                                         stop.pin?.x, stop.pin?.y, stop.note, stop.state.rawValue, stop.viewedAt])
+                }
+                for asset in backup.assets {
+                    guard let filename = stagedFilenames[asset.id] else { throw StorageError.invalidData }
+                    try db.execute(sql: """
+                        INSERT INTO attachments (id,visitID,stopID,filename,type,byteCount,width,height)
+                        VALUES (?,?,?,?,?,?,?,?)
+                        """, arguments: [asset.id, backup.visit.id, asset.stopID, filename, asset.type.rawValue,
+                                         asset.data.count, asset.width, asset.height])
+                }
+                if let plan = backup.floorPlan {
+                    try db.execute(sql: "INSERT INTO floorPlans VALUES (?,?,?,?,?)",
+                                   arguments: [backup.visit.id, plan.attachmentID, plan.page, plan.width, plan.height])
+                }
+                try checkpoint(.databaseWrite)
+            }
+        } catch {
+            do { try removeStagedFiles(staged) }
+            catch { throw StorageError.restoreCleanupFailed }
+            throw error
+        }
+        // Old files are queued transactionally by the attachment-delete trigger.
+        try? cleanup()
+    }
+
+    private func removeStagedFiles(_ filenames: [String]) throws {
+        var failed = false
+        for filename in filenames {
+            guard Self.validFilename(filename) else { throw StorageError.unsafePath }
+            let file = assets.appendingPathComponent(filename)
+            try Self.safe(file)
+            if FileManager.default.fileExists(atPath: file.path) {
+                do { try FileManager.default.removeItem(at: file) }
+                catch { failed = true }
+            }
+        }
+        if failed { throw StorageError.restoreCleanupFailed }
+    }
+
     public func save(_ visit: Visit) throws {
         try validate(visit)
         try db.write { db in
